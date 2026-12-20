@@ -650,3 +650,10 @@ export function getActiveOutputFeatureIds(doc: CadDocument): string[] {
     .filter((feature) => activeIds.has(feature.id) && !consumed.has(feature.id))
     .map((feature) => feature.id);
 }
+
+/** Typy přímo odvozené ze Zod schémat přes `z.infer`. */
+export type InferredMaterialId = z.infer<typeof materialIdSchema>;
+export type InferredParameterDefinition = z.infer<typeof parameterDefinitionSchema>;
+export type InferredCadFeature = z.infer<typeof cadFeatureSchema>;
+export type InferredCadDocument = z.infer<typeof cadDocumentSchema>;
+

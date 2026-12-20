@@ -37,7 +37,7 @@ export const closedLoop2DSchema = z
   .min(1, 'Uzavřená kontura musí obsahovat alespoň jeden segment');
 
 export const crossSectionSchema = z.object({
-  source: z.enum(['contour', 'equivalent']),
+  source: z.enum(['contour', 'pdf_vector', 'equivalent']),
   outerLoop: closedLoop2DSchema,
   holes: z.array(closedLoop2DSchema).default([]),
 });

@@ -12,7 +12,15 @@
     "lint:eslint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "import:profiles": "tsx scripts/importProfiles.ts"
+    "import:profiles": "tsx scripts/importProfiles.ts",
+    "generate:spec": "tsx scripts/generateSupplierSpec.ts",
+    "generate:configurator-schemas": "tsx scripts/generateConfiguratorSchemas.ts",
+    "generate:allowance-schemas": "tsx scripts/generateAllowanceSchemas.ts",
+    "generate:system-schemas": "tsx scripts/generateSystemSchemas.ts",
+    "allowances:template": "tsx scripts/allowancesTemplate.ts",
+    "allowances:import": "tsx scripts/allowancesImport.ts",
+    "allowances:report": "tsx scripts/allowanceCompletenessReport.ts",
+    "intake": "tsx scripts/intake.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -22,6 +22,8 @@
 - **Výrobní konfigurátor (Krok 12)**: Datová pravidla s bezpečným parserem výrazů (`COR 2000`, `COR 60`, `COR 70`), 1D optimalizace dělení tyčí (FFD + lokální oprava, kerf, minimální zbytek, zachování materiálu), profily jednohlavé/dvouhlavé pily, konfigurovatelný export/round-trip CSV a XML šablon (`"obecný formát, ověřit pro konkrétní pilu"`), knihovna lokálních obráběcích prvků a `ApproximateBadge` v UI.
 - **Sjednocený graf závislostí (Krok 13)**: `src/app/state/dependencyGraph.ts` — DAG (`feature`, `parameter`, `source`, `setup`, `result`), detekce cyklů s českou chybou, neměnné obsahově adresované revize, klíč cache `{ revisionHash, setupId, engineVersion, paramsHash }`, návrat a větvení bez ztráty historie, líný přerušitelný přepočet jen potomků a šíření `approximate`/provenance.
 - **E2E na skutečných tvarech & PDF vektorový adaptér (Krok 14)**: `src/data/adapters/pdfVectorImport.ts` (`source = "pdf_vector"`, `confidence = "medium"`, přeskakování rastrových stránek) a `tests/e2e/krok14RealShapes.test.ts` (fixtury DXF, PDF vektor a volitelné složky `data/profiles`, `data/catalogs`, `data/saw-samples` s poctivým stavem „čeká na vzor od dodavatele“).
+- **Datová vrstva profilů, karanténa a konfigurační základ (Krok 16, 16B, 17)**: `profile_pipeline` + JSON Schema SSOT + Zod generátory pro profily, validaci geometrie vs metadat a definice systémů v YAML.
+- **Univerzální matice vůlí, extrakce katalogu a revizní workflow (Krok 17A + Fáze 17a + 17b část a)**: Systémově neutrální katalog 23 slotů (`slots/*.yaml`), 7 rodin systémů (`families/*.yaml`), 7 prázdných pilotních šablon Cortizo (`systems/*` se stavem `missing` a `null`), Python indexace kvality stran a extrakce kandidátů s normalizací a nejednoznačnostmi (`profile_pipeline/catalog_index.py`, `allowance_candidates.py`), zákaz automatického schvalování (`AutoApprovalForbiddenError`, `E_AUTO_APPROVAL_FORBIDDEN`), CLI `allowances:template`/`import`/`report` a oddělené testovací fixtury `TEST_*`. Typově čistý registr operací OCCT bez `as unknown as` (`operationRegistry.ts`).
 
 ## Co jsou jen rozhraní / kontrakty (bez implementace)
 
@@ -31,10 +33,10 @@
 - **Assembly backend (`IAssemblyBackend`)**: Rozhraní pro pokročilé externí řešiče sestav (interní LM 6-DOF řešič s podsystémy je implementován).
 - **Import IGES a SVG**: Podporován je pouze export v `src/data/adapters`; reálný B-Rep import STEP/IGES průřezu běží v `src/kernel/backends/opencascade/profileSectionExtractor.ts`.
 
-## Další kroky
+## Další kroky (bod navázání)
 
-1. **Připojit reálná data Cortizo**: Načíst `Cortizo_profily_COR2000_COR60_COR70.xlsx.csv`, spustit `src/data/verify.ts` a `src/kernel/verify.ts`, poté doplnit DXF parser pro přesné 2D obrysy (`crossSection.source = "contour"`).
-2. **Napojení 2D skicáře s vazbami**: Interaktivní kreslení 2D profilů s živými vazbami (`distance`, `parallel`, `perpendicular`, `coincident`) přímo napojenými na `extrude` / `revolve`.
-3. **Sestavy — B-Rep řezy a kolize v kernelu**: Automatické 45°/90° boolean ořezy profilů podle vazeb `miter`/`tee` a párová kontrola kolizí (`BRepAlgoAPI_Common_3`), plus interaktivní `TransformControls` gizmo ve viewportu.
-4. **FEM backend**: Integrace výpočtu napětí/průhybu (např. přes WASM řešič) a vykreslení barevné mapy na povrchu sítě.
-5. **CAM backend**: Generování drah pily/frézy a export G-code z `cutting list` a B-Rep geometrie.
+1. **Fáze 17b (části b–d) — Vrstva kování a kompatibilita profil ↔ kování**: Oddělený katalog kování (`src/data/hardware`, `hardware/*.yaml`), párování drážek a hmotnostních/rozměrových limitů bez hádání (`neznámé` při chybějícím údaji) a výstup `hardware_prep`.
+2. **Připojit reálné PDF katalogy a CSV Cortizo**: Načíst reálné katalogy Cortizo přes Python extrakci (`profile_pipeline`), projít ruční lidskou revizí do `systems/*/allowances.yaml` a naplnit `systems/*/system.yaml`.
+3. **Napojení 2D skicáře s vazbami**: Interaktivní kreslení 2D profilů s živými vazbami (`distance`, `parallel`, `perpendicular`, `coincident`) přímo napojenými na `extrude` / `revolve`.
+4. **Sestavy — B-Rep řezy a kolize v kernelu**: Automatické 45°/90° boolean ořezy profilů podle vazeb `miter`/`tee` a párová kontrola kolizí (`BRepAlgoAPI_Common_3`), plus interaktivní `TransformControls` gizmo ve viewportu.
+5. **FEM & CAM backend**: Integrace výpočtu napětí/průhybu a generování drah pily/frézy z `cutting list` a B-Rep geometrie.

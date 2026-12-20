@@ -1,4 +1,6 @@
 import type { CadDocument, CadFeature } from '../data/schema';
+import type { AllowedDof } from '../extensions/assembly/kinematics';
+import type { AssemblyDocument } from '../extensions/assembly/schema';
 import type { ICommand } from './commands';
 
 export interface GizmoTransformDelta {
@@ -83,6 +85,86 @@ export function createGizmoTransformCommand(
     featureId,
     previousPosition: prevPos,
     nextPosition,
+    previousRotationDeg: prevRot,
+    nextRotationDeg: nextRot,
+  });
+}
+
+/**
+ * Podpora interaktivních gizmů pro komponenty sestav (KROK 17b — kinematické vazby).
+ */
+export interface AssemblyComponentGizmoDelta {
+  readonly componentId: string;
+  readonly previousPosition: readonly [number, number, number];
+  readonly nextPosition: readonly [number, number, number];
+  readonly previousRotationDeg: readonly [number, number, number];
+  readonly nextRotationDeg: readonly [number, number, number];
+}
+
+export class TransformAssemblyComponentCommand implements ICommand<AssemblyDocument> {
+  readonly label: string;
+  private readonly delta: AssemblyComponentGizmoDelta;
+
+  constructor(delta: AssemblyComponentGizmoDelta, label?: string) {
+    this.delta = delta;
+    this.label = label ?? `Manipulovat komponentu: ${delta.componentId}`;
+  }
+
+  execute(current: AssemblyDocument): AssemblyDocument {
+    return this.applyTransform(current, this.delta.nextPosition, this.delta.nextRotationDeg);
+  }
+
+  undo(current: AssemblyDocument): AssemblyDocument {
+    return this.applyTransform(current, this.delta.previousPosition, this.delta.previousRotationDeg);
+  }
+
+  private applyTransform(
+    doc: AssemblyDocument,
+    position: readonly [number, number, number],
+    rotationDeg: readonly [number, number, number],
+  ): AssemblyDocument {
+    const components = doc.components.map((c) => {
+      if (c.id !== this.delta.componentId) return c;
+      return {
+        ...c,
+        transform: {
+          position: [position[0], position[1], position[2]] as [number, number, number],
+          rotationDeg: [rotationDeg[0], rotationDeg[1], rotationDeg[2]] as [number, number, number],
+        },
+      };
+    });
+    return { ...doc, components };
+  }
+}
+
+export function createAssemblyGizmoTransformCommand(
+  componentId: string,
+  prevPos: readonly [number, number, number],
+  rawNextPos: readonly [number, number, number],
+  prevRot: readonly [number, number, number],
+  rawNextRot: readonly [number, number, number],
+  allowedDof?: AllowedDof,
+  gridStepMm = 0,
+): TransformAssemblyComponentCommand {
+  const snappedPos = gridStepMm > 0 ? snapTransformToGrid(rawNextPos, gridStepMm) : rawNextPos;
+
+  // Respektování povolených stupňů volnosti pro manipulaci gizmem
+  const nextPos: [number, number, number] = [
+    allowedDof?.tx === false ? prevPos[0] : snappedPos[0],
+    allowedDof?.ty === false ? prevPos[1] : snappedPos[1],
+    allowedDof?.tz === false ? prevPos[2] : snappedPos[2],
+  ];
+
+  const nextRot: [number, number, number] = [
+    allowedDof?.rx === false ? prevRot[0] : rawNextRot[0],
+    allowedDof?.ry === false ? prevRot[1] : rawNextRot[1],
+    allowedDof?.rz === false ? prevRot[2] : rawNextRot[2],
+  ];
+
+  return new TransformAssemblyComponentCommand({
+    componentId,
+    previousPosition: prevPos,
+    nextPosition: nextPos,
     previousRotationDeg: prevRot,
     nextRotationDeg: nextRot,
   });

@@ -13,11 +13,29 @@ export type ExpressionAst =
       readonly left: ExpressionAst;
       readonly right: ExpressionAst;
     }
-  | { readonly kind: 'call'; readonly name: string; readonly args: readonly ExpressionAst[] };
+  | { readonly kind: 'call'; readonly name: string; readonly args: readonly ExpressionAst[] }
+  | { readonly kind: 'slot'; readonly raw: string; readonly slotId: string; readonly side?: string };
+
+const KNOWN_SLOT_SIDES = new Set([
+  'top',
+  'bottom',
+  'left',
+  'right',
+  'hinge_side',
+  'lock_side',
+  'all',
+]);
 
 type Token =
   | { readonly kind: 'number'; readonly value: number; readonly pos: number }
   | { readonly kind: 'ident'; readonly name: string; readonly pos: number }
+  | {
+      readonly kind: 'slot';
+      readonly raw: string;
+      readonly slotId: string;
+      readonly side?: string;
+      readonly pos: number;
+    }
   | { readonly kind: 'op'; readonly op: '+' | '-' | '*' | '/' | '^'; readonly pos: number }
   | { readonly kind: 'lparen'; readonly pos: number }
   | { readonly kind: 'rparen'; readonly pos: number }
@@ -108,6 +126,37 @@ function tokenize(input: string): Token[] {
     if (ch === ',') {
       tokens.push({ kind: 'comma', pos: i });
       i += 1;
+      continue;
+    }
+    if (ch === '{') {
+      const start = i;
+      const closeIdx = input.indexOf('}', start + 1);
+      if (closeIdx === -1) {
+        throw new Error(`Chybí uzavírací složená závorka "}" pro odkaz na slot na pozici ${start + 1}.`);
+      }
+      const raw = input.slice(start + 1, closeIdx).trim();
+      if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/.test(raw)) {
+        throw new Error(`Neplatný formát odkazu na slot "{${raw}}" na pozici ${start + 1}.`);
+      }
+      const segments = raw.split('.');
+      const last = segments[segments.length - 1];
+      if (last && segments.length >= 3 && KNOWN_SLOT_SIDES.has(last)) {
+        tokens.push({
+          kind: 'slot',
+          raw,
+          slotId: segments.slice(0, -1).join('.'),
+          side: last,
+          pos: start,
+        });
+      } else {
+        tokens.push({
+          kind: 'slot',
+          raw,
+          slotId: raw,
+          pos: start,
+        });
+      }
+      i = closeIdx + 1;
       continue;
     }
 
@@ -224,6 +273,12 @@ class ExpressionParser {
       return { kind: 'identifier', name: tok.name };
     }
 
+    if (tok.kind === 'slot') {
+      return tok.side !== undefined
+        ? { kind: 'slot', raw: tok.raw, slotId: tok.slotId, side: tok.side }
+        : { kind: 'slot', raw: tok.raw, slotId: tok.slotId };
+    }
+
     if (tok.kind === 'lparen') {
       const inner = this.parseAdditive();
       if (this.peek().kind !== 'rparen') {
@@ -265,6 +320,45 @@ export function extractAstVariables(ast: ExpressionAst, out: Set<string> = new S
         extractAstVariables(arg, out);
       }
       return out;
+    case 'slot':
+      return out;
+  }
+}
+
+export interface ParsedSlotReference {
+  readonly raw: string;
+  readonly slotId: string;
+  readonly side?: string;
+}
+
+export function extractAstSlotRefs(
+  ast: ExpressionAst,
+  out: Map<string, ParsedSlotReference> = new Map(),
+): ParsedSlotReference[] {
+  switch (ast.kind) {
+    case 'number':
+    case 'identifier':
+      return Array.from(out.values());
+    case 'slot':
+      if (!out.has(ast.raw)) {
+        out.set(
+          ast.raw,
+          ast.side !== undefined
+            ? { raw: ast.raw, slotId: ast.slotId, side: ast.side }
+            : { raw: ast.raw, slotId: ast.slotId },
+        );
+      }
+      return Array.from(out.values());
+    case 'unary':
+      return extractAstSlotRefs(ast.operand, out);
+    case 'binary':
+      extractAstSlotRefs(ast.left, out);
+      return extractAstSlotRefs(ast.right, out);
+    case 'call':
+      for (const arg of ast.args) {
+        extractAstSlotRefs(arg, out);
+      }
+      return Array.from(out.values());
   }
 }
 
@@ -273,7 +367,18 @@ export function extractExpressionVariables(source: string): string[] {
   return Array.from(extractAstVariables(ast));
 }
 
-export function evaluateAst(ast: ExpressionAst, scope: Readonly<Record<string, number>>): number {
+export function extractExpressionSlotRefs(source: string): ParsedSlotReference[] {
+  const ast = parseExpression(source);
+  return extractAstSlotRefs(ast);
+}
+
+export type SlotReferenceResolver = (slotId: string, side?: string) => number;
+
+export function evaluateAst(
+  ast: ExpressionAst,
+  scope: Readonly<Record<string, number>>,
+  resolveSlot?: SlotReferenceResolver,
+): number {
   switch (ast.kind) {
     case 'number':
       return ast.value;
@@ -290,13 +395,23 @@ export function evaluateAst(ast: ExpressionAst, scope: Readonly<Record<string, n
       }
       return value;
     }
+    case 'slot': {
+      if (!resolveSlot) {
+        throw new Error(`Nelze vyhodnotit odkaz na slot "{${ast.raw}}": chybí resolver matice vůlí.`);
+      }
+      const resolved = resolveSlot(ast.slotId, ast.side);
+      if (!Number.isFinite(resolved)) {
+        throw new Error(`Slot "{${ast.raw}}" nevrátil platné konečné číslo.`);
+      }
+      return resolved;
+    }
     case 'unary': {
-      const value = evaluateAst(ast.operand, scope);
+      const value = evaluateAst(ast.operand, scope, resolveSlot);
       return ast.op === '-' ? -value : value;
     }
     case 'binary': {
-      const left = evaluateAst(ast.left, scope);
-      const right = evaluateAst(ast.right, scope);
+      const left = evaluateAst(ast.left, scope, resolveSlot);
+      const right = evaluateAst(ast.right, scope, resolveSlot);
       switch (ast.op) {
         case '+':
           return left + right;
@@ -318,7 +433,7 @@ export function evaluateAst(ast: ExpressionAst, scope: Readonly<Record<string, n
       if (!fn) {
         throw new Error(`Nepovolená funkce "${ast.name}" ve výrazu.`);
       }
-      const values = ast.args.map((arg) => evaluateAst(arg, scope));
+      const values = ast.args.map((arg) => evaluateAst(arg, scope, resolveSlot));
       const result = fn(...values);
       if (!Number.isFinite(result)) {
         throw new Error(`Výsledek funkce "${ast.name}" není konečné číslo.`);
@@ -331,9 +446,10 @@ export function evaluateAst(ast: ExpressionAst, scope: Readonly<Record<string, n
 export function evaluateExpression(
   source: string,
   scope: Readonly<Record<string, number>>,
+  resolveSlot?: SlotReferenceResolver,
 ): number {
   const ast = parseExpression(source);
-  const value = evaluateAst(ast, scope);
+  const value = evaluateAst(ast, scope, resolveSlot);
   if (!Number.isFinite(value)) {
     throw new Error(`Výraz "${source}" nevyhodnotil konečné číslo.`);
   }
